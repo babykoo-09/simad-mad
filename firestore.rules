@@ -1,0 +1,239 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Global default-deny safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerifiedUser() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isOwner(userId) {
+      return isVerifiedUser() && request.auth.uid == userId;
+    }
+
+    function isMainAdminEmail() {
+      return isVerifiedUser() && request.auth.token.email == 'zeyy53333@gmail.com';
+    }
+
+    function isAdmin() {
+      return isVerifiedUser() && (
+        isMainAdminEmail() ||
+        exists(/databases/$(database)/documents/admins/$(request.auth.uid))
+      );
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function isValidRole(role) {
+      return role in ['admin', 'supervisor', 'teknisi', 'akunting', 'programmer', 'pembeli'];
+    }
+
+    function isValidUserStatus(status) {
+      return status in ['pending', 'aktif', 'nonaktif'];
+    }
+
+    function isValidAllowedModules(mods) {
+      return mods is list
+        && mods.size() <= 7
+        && mods.hasOnly(['dashboard', 'transaksi', 'keuangan', 'master_data', 'maintenance', 'manajemen', 'portal_pembeli']);
+    }
+
+    function isValidUserProfile(data, userId) {
+      return data.keys().hasAll([
+          'uid',
+          'namaLengkap',
+          'username',
+          'role',
+          'status',
+          'allowedModules',
+          'isMainAdmin',
+          'pinEnabled',
+          'pinHash',
+          'createdAt',
+          'updatedAt',
+          'lastLoginAt'
+        ])
+        && data.keys().hasOnly([
+          'uid',
+          'namaLengkap',
+          'username',
+          'role',
+          'status',
+          'allowedModules',
+          'isMainAdmin',
+          'pinEnabled',
+          'pinHash',
+          'createdAt',
+          'updatedAt',
+          'lastLoginAt',
+          'desaId',
+          'desaName'
+        ])
+        && isValidId(data.uid)
+        && data.uid == userId
+        && data.namaLengkap is string && data.namaLengkap.size() >= 2 && data.namaLengkap.size() <= 100
+        && data.username is string && data.username.size() >= 2 && data.username.size() <= 60 && data.username.matches('^[a-zA-Z0-9._\\-]+$')
+        && isValidRole(data.role)
+        && isValidUserStatus(data.status)
+        && isValidAllowedModules(data.allowedModules)
+        && data.isMainAdmin is bool
+        && data.pinEnabled is bool
+        && data.pinHash is string && data.pinHash.size() <= 128
+        && (!('desaId' in data) || data.desaId == null || (data.desaId is int && data.desaId >= 1))
+        && (!('desaName' in data) || data.desaName == null || (data.desaName is string && data.desaName.size() <= 100))
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp
+        && data.lastLoginAt is timestamp;
+    }
+
+    function isValidPrivateInfo(data, userId) {
+      return data.keys().hasAll(['uid', 'email', 'noHp', 'updatedAt'])
+        && data.keys().hasOnly(['uid', 'email', 'noHp', 'updatedAt'])
+        && isValidId(data.uid)
+        && data.uid == userId
+        && data.email is string && data.email.size() >= 3 && data.email.size() <= 160
+        && data.noHp is string && data.noHp.size() <= 30
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidAdminGrant(data, userId) {
+      return data.keys().hasAll(['uid', 'grantedBy', 'createdAt'])
+        && data.keys().hasOnly(['uid', 'grantedBy', 'createdAt'])
+        && isValidId(data.uid)
+        && data.uid == userId
+        && data.grantedBy is string && data.grantedBy.size() >= 1 && data.grantedBy.size() <= 128
+        && data.createdAt is timestamp;
+    }
+
+    function isValidSecurityLog(data) {
+      return data.keys().hasAll(['uid', 'actorName', 'action', 'targetUid', 'summary', 'createdAt'])
+        && data.keys().hasOnly(['uid', 'actorName', 'action', 'targetUid', 'summary', 'createdAt'])
+        && isValidId(data.uid)
+        && data.actorName is string && data.actorName.size() >= 1 && data.actorName.size() <= 100
+        && data.action in ['login', 'register', 'pin_update', 'password_update', 'access_update', 'status_update']
+        && isValidId(data.targetUid)
+        && data.summary is string && data.summary.size() >= 1 && data.summary.size() <= 240
+        && data.createdAt is timestamp
+        && data.createdAt == request.time;
+    }
+
+    // Users access profiles (non-PII)
+    match /users/{userId} {
+      allow get: if isValidId(userId) && (isOwner(userId) || isAdmin());
+      allow list: if isAdmin() || (isVerifiedUser() && resource.data.uid == request.auth.uid);
+
+      allow create: if isVerifiedUser()
+        && isValidId(userId)
+        && isValidUserProfile(incoming(), userId)
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && incoming().lastLoginAt == request.time
+        && (
+          (isMainAdminEmail() && isOwner(userId) && incoming().isMainAdmin == true && incoming().role == 'admin' && incoming().status == 'aktif') ||
+          (isOwner(userId) && incoming().isMainAdmin == false && incoming().role == 'teknisi' && incoming().status == 'pending' && incoming().allowedModules.size() == 0) ||
+          (isOwner(userId) && incoming().isMainAdmin == false && incoming().role == 'pembeli' && incoming().status == 'aktif' && incoming().allowedModules.hasOnly(['portal_pembeli']))
+        );
+
+      allow update: if isVerifiedUser()
+        && isValidId(userId)
+        && isValidUserProfile(incoming(), userId)
+        && incoming().uid == existing().uid
+        && incoming().createdAt == existing().createdAt
+        && incoming().isMainAdmin == existing().isMainAdmin
+        && incoming().updatedAt == request.time
+        && (
+          // Action 1: Admin Utama / admin managing user role, status, village scope, and module access
+          (
+            isAdmin()
+            && (!existing().isMainAdmin || incoming().status == 'aktif')
+            && incoming().diff(existing()).affectedKeys().hasOnly(['role', 'status', 'allowedModules', 'pinEnabled', 'pinHash', 'desaId', 'desaName', 'updatedAt'])
+          ) ||
+          // Action 2: Account owner updating own personal display name or PIN security lock
+          (
+            isOwner(userId)
+            && incoming().lastLoginAt == existing().lastLoginAt
+            && incoming().diff(existing()).affectedKeys().hasOnly(['namaLengkap', 'username', 'pinEnabled', 'pinHash', 'updatedAt'])
+          ) ||
+          // Action 3: Account owner syncing lastLoginAt timestamp upon sign-in
+          (
+            isOwner(userId)
+            && incoming().lastLoginAt == request.time
+            && incoming().diff(existing()).affectedKeys().hasOnly(['lastLoginAt', 'updatedAt'])
+          )
+        );
+
+      allow delete: if isAdmin() && isValidId(userId) && !existing().isMainAdmin;
+
+      // Isolated PII subcollection
+      match /private/{docId} {
+        allow get: if isValidId(userId) && isValidId(docId) && docId == 'info' && (isOwner(userId) || isAdmin());
+        allow list: if isOwner(userId) || isAdmin();
+
+        allow create: if isVerifiedUser()
+          && isValidId(userId)
+          && isValidId(docId)
+          && docId == 'info'
+          && isOwner(userId)
+          && isValidPrivateInfo(incoming(), userId)
+          && incoming().updatedAt == request.time
+          && (
+            exists(/databases/$(database)/documents/users/$(userId)) ||
+            existsAfter(/databases/$(database)/documents/users/$(userId))
+          );
+
+        allow update: if isVerifiedUser()
+          && isValidId(userId)
+          && isValidId(docId)
+          && docId == 'info'
+          && (isOwner(userId) || isAdmin())
+          && isValidPrivateInfo(incoming(), userId)
+          && incoming().uid == existing().uid
+          && incoming().updatedAt == request.time
+          && incoming().diff(existing()).affectedKeys().hasOnly(['email', 'noHp', 'updatedAt']);
+
+        allow delete: if isAdmin() && isValidId(userId) && isValidId(docId);
+      }
+    }
+
+    // Trusted admin grants
+    match /admins/{userId} {
+      allow get: if isValidId(userId) && (isOwner(userId) || isAdmin());
+      allow list: if isAdmin() || (isVerifiedUser() && resource.data.uid == request.auth.uid);
+      allow create: if isAdmin()
+        && isValidId(userId)
+        && isValidAdminGrant(incoming(), userId)
+        && incoming().createdAt == request.time
+        && exists(/databases/$(database)/documents/users/$(userId));
+      allow update: if false;
+      allow delete: if isAdmin() && isValidId(userId) && userId != request.auth.uid;
+    }
+
+    // Immutable security audit logs
+    match /security_logs/{logId} {
+      allow get: if isValidId(logId) && (isAdmin() || (isVerifiedUser() && resource.data.uid == request.auth.uid));
+      allow list: if isAdmin() || (isVerifiedUser() && resource.data.uid == request.auth.uid);
+      allow create: if isVerifiedUser()
+        && isValidId(logId)
+        && isValidSecurityLog(incoming())
+        && incoming().uid == request.auth.uid;
+      allow update, delete: if false;
+    }
+  }
+}

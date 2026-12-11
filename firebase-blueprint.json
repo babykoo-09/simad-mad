@@ -1,0 +1,190 @@
+{
+  "entities": {
+    "SimadUserProfile": {
+      "title": "SIMAD User Profile",
+      "description": "Access control profile and module permissions for registered SIMAD users.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "namaLengkap": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 100
+        },
+        "username": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 60,
+          "pattern": "^[a-zA-Z0-9._\\-]+$"
+        },
+        "role": {
+          "type": "string",
+          "enum": ["admin", "supervisor", "teknisi", "akunting", "programmer", "pembeli"]
+        },
+        "status": {
+          "type": "string",
+          "enum": ["pending", "aktif", "nonaktif"]
+        },
+        "allowedModules": {
+          "type": "array",
+          "description": "List of enabled SIMAD navigation groups (max 7)."
+        },
+        "isMainAdmin": {
+          "type": "boolean"
+        },
+        "pinEnabled": {
+          "type": "boolean"
+        },
+        "pinHash": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "desaId": {
+          "type": ["integer", "null"],
+          "minimum": 1
+        },
+        "desaName": {
+          "type": ["string", "null"],
+          "maxLength": 100
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "lastLoginAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "uid",
+        "namaLengkap",
+        "username",
+        "role",
+        "status",
+        "allowedModules",
+        "isMainAdmin",
+        "pinEnabled",
+        "pinHash",
+        "createdAt",
+        "updatedAt",
+        "lastLoginAt"
+      ]
+    },
+    "SimadUserPrivateInfo": {
+      "title": "SIMAD User Private Info",
+      "description": "Isolated PII document storing user email and phone number.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "email": {
+          "type": "string",
+          "format": "email",
+          "maxLength": 160
+        },
+        "noHp": {
+          "type": "string",
+          "maxLength": 30
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["uid", "email", "noHp", "updatedAt"]
+    },
+    "SimadAdminGrant": {
+      "title": "SIMAD Admin Grant",
+      "description": "Trusted admin privilege registry keyed by user UID.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "grantedBy": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["uid", "grantedBy", "createdAt"]
+    },
+    "SimadSecurityLog": {
+      "title": "SIMAD Security Log",
+      "description": "Audit log of logins, PIN security updates, and user access changes.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "actorName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 100
+        },
+        "action": {
+          "type": "string",
+          "enum": ["login", "register", "pin_update", "password_update", "access_update", "status_update"]
+        },
+        "targetUid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "summary": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 240
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["uid", "actorName", "action", "targetUid", "summary", "createdAt"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/SimadUserProfile" },
+      "description": "User RBAC profile, status, allowed modules, and hashed PIN lock configuration."
+    },
+    "/users/{userId}/private/{docId}": {
+      "schema": { "$ref": "#/entities/SimadUserPrivateInfo" },
+      "description": "Isolated private PII for each user account."
+    },
+    "/admins/{userId}": {
+      "schema": { "$ref": "#/entities/SimadAdminGrant" },
+      "description": "Trusted admin grant documents managed by Admin Utama."
+    },
+    "/security_logs/{logId}": {
+      "schema": { "$ref": "#/entities/SimadSecurityLog" },
+      "description": "Security audit logs for authentication and RBAC updates."
+    }
+  }
+}
